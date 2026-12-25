@@ -2,6 +2,9 @@ package config
 
 import (
 	"log/slog"
+	"os"
+	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 )
@@ -69,6 +72,88 @@ func TestLoadOverrides(t *testing.T) {
 	}
 	if cfg.TelegramServerURL != "http://127.0.0.1:8081" || cfg.HTTPTimeout != 30*time.Second {
 		t.Errorf("неожиданные значения: %+v", cfg)
+	}
+}
+
+func unsetEnvForTest(t *testing.T, key string) {
+	t.Helper()
+	old, had := os.LookupEnv(key)
+	if err := os.Unsetenv(key); err != nil {
+		t.Fatalf("Unsetenv(%s): %v", key, err)
+	}
+	t.Cleanup(func() {
+		if had {
+			_ = os.Setenv(key, old)
+		} else {
+			_ = os.Unsetenv(key)
+		}
+	})
+}
+
+func TestLoadDotEnv(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, ".env")
+	const (
+		keyA = "PQ_TEST_DOTENV_A"
+		keyB = "PQ_TEST_DOTENV_B"
+		keyC = "PQ_TEST_DOTENV_C"
+		keyD = "PQ_TEST_DOTENV_D"
+	)
+	unsetEnvForTest(t, keyA)
+	unsetEnvForTest(t, keyB)
+	unsetEnvForTest(t, keyC)
+	t.Setenv(keyD, "from-env")
+
+	content := strings.Join([]string{
+		"\ufeff# комментарий",
+		"",
+		keyA + "=123:abc",
+		"export " + keyB + " = \"hello world\"",
+		keyC + "='single quoted'",
+		keyD + "=from-file",
+		"",
+	}, "\n")
+	if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := LoadDotEnv(path); err != nil {
+		t.Fatalf("LoadDotEnv: %v", err)
+	}
+	if got := os.Getenv(keyA); got != "123:abc" {
+		t.Errorf("%s = %q, want 123:abc", keyA, got)
+	}
+	if got := os.Getenv(keyB); got != "hello world" {
+		t.Errorf("%s = %q, want hello world", keyB, got)
+	}
+	if got := os.Getenv(keyC); got != "single quoted" {
+		t.Errorf("%s = %q, want single quoted", keyC, got)
+	}
+	if got := os.Getenv(keyD); got != "from-env" {
+		t.Errorf("%s = %q: существующая переменная окружения перезаписана", keyD, got)
+	}
+}
+
+func TestLoadDotEnvMissingFileIsOK(t *testing.T) {
+	if err := LoadDotEnv(filepath.Join(t.TempDir(), "missing.env")); err != nil {
+		t.Fatalf("отсутствующий .env не должен быть ошибкой: %v", err)
+	}
+}
+
+func TestLoadDotEnvMalformed(t *testing.T) {
+	dir := t.TempDir()
+	for name, content := range map[string]string{
+		"без равно":   "BOT_TOKEN\n",
+		"пустой ключ": "=value\n",
+	} {
+		t.Run(name, func(t *testing.T) {
+			path := filepath.Join(dir, strings.ReplaceAll(name, " ", "_")+".env")
+			if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			if err := LoadDotEnv(path); err == nil {
+				t.Errorf("ожидалась ошибка для %q", content)
+			}
+		})
 	}
 }
 

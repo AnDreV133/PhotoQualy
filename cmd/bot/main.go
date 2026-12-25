@@ -21,6 +21,9 @@ func main() {
 }
 
 func run() error {
+	if err := config.LoadDotEnv(".env"); err != nil {
+		return fmt.Errorf("загрузка .env: %w", err)
+	}
 	cfg, err := config.Load()
 	if err != nil {
 		return err
