@@ -60,7 +60,7 @@ func (p *Profile) UnmarshalJSON(data []byte) error {
 	return nil
 }
 
-// Store — интерфейс хранилища профилей. Реализации: MemoryStore и FileStore.
+// Store — интерфейс хранилища профилей. Реализации: MemoryStore, FileStore и MongoStore.
 type Store interface {
 	// List возвращает профили пользователя, начиная с профиля по умолчанию.
 	List(ctx context.Context, userID int64) ([]Profile, error)
