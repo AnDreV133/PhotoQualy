@@ -8,6 +8,7 @@ package profile
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"strings"
 	"time"
@@ -43,6 +44,20 @@ type Profile struct {
 	Settings  processor.Settings `json:"settings"`
 	CreatedAt time.Time          `json:"created_at"`
 	UpdatedAt time.Time          `json:"updated_at"`
+}
+
+// UnmarshalJSON декодирует профиль поверх настроек по умолчанию: если блок
+// settings отсутствует целиком или в нём нет отдельных полей, подставляются
+// значения из processor.DefaultSettings() (defaults.json). Явно заданные
+// поля, включая false и нули, сохраняются как есть.
+func (p *Profile) UnmarshalJSON(data []byte) error {
+	type plainProfile Profile
+	v := plainProfile{Settings: processor.DefaultSettings()}
+	if err := json.Unmarshal(data, &v); err != nil {
+		return err
+	}
+	*p = Profile(v)
+	return nil
 }
 
 // Store — интерфейс хранилища профилей. Реализации: MemoryStore и FileStore.

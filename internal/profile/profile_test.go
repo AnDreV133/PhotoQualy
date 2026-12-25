@@ -210,7 +210,7 @@ func TestFileStorePersistence(t *testing.T) {
 	}
 }
 
-func TestFileStoreLegacyProfileKeepsGeometryDisabled(t *testing.T) {
+func TestFileStoreMissingSettingsFallBackToDefaults(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "profiles.json")
 	legacy := `{
   "version": 1,
@@ -229,6 +229,20 @@ func TestFileStoreLegacyProfileKeepsGeometryDisabled(t *testing.T) {
             "sharpen": {"enabled": true, "amount": 0.25, "threshold": 0.008},
             "quality": {"min_psnr": 30, "min_ssim": 0.95}
           }
+        },
+        "partial": {
+          "id": "partial",
+          "user_id": 5,
+          "name": "Частичный",
+          "settings": {
+            "crop": {"enabled": false, "rule": "golden"},
+            "denoise": {"enabled": false}
+          }
+        },
+        "empty": {
+          "id": "empty",
+          "user_id": 5,
+          "name": "Без настроек"
         }
       }
     }
@@ -238,21 +252,46 @@ func TestFileStoreLegacyProfileKeepsGeometryDisabled(t *testing.T) {
 		t.Fatal(err)
 	}
 	store := mustFileStore(t, path)
-	p, err := store.Get(context.Background(), 5, DefaultID)
+	ctx := context.Background()
+	def := processor.DefaultSettings()
+
+	// Старый профиль без crop/resize: отсутствующие поля берутся из defaults.json.
+	p, err := store.Get(ctx, 5, DefaultID)
 	if err != nil {
-		t.Fatalf("Get: %v", err)
+		t.Fatalf("Get(default): %v", err)
 	}
-	if p.Settings.Crop.Enabled || p.Settings.Resize.Enabled {
-		t.Errorf("в старом профиле геометрия должна остаться выключенной: %+v / %+v", p.Settings.Crop, p.Settings.Resize)
+	if p.Settings.Crop != def.Crop || p.Settings.Resize != def.Resize {
+		t.Errorf("геометрия старого профиля = %+v / %+v, want defaults %+v / %+v", p.Settings.Crop, p.Settings.Resize, def.Crop, def.Resize)
 	}
-	if p.Settings.Crop.Aspect != processor.CropAspectOriginal || p.Settings.Crop.Rule != processor.CropRuleAuto {
-		t.Errorf("форматы по умолчанию не заполнены: %+v", p.Settings.Crop)
+	if p.Settings.Normalize != def.Normalize || p.Settings.Sharpen != def.Sharpen {
+		t.Errorf("настройки старого профиля потеряны: %+v", p.Settings)
 	}
-	if p.Settings.Resize.MaxSide != processor.DefaultResizeMaxSide {
-		t.Errorf("max_side по умолчанию = %d, want %d", p.Settings.Resize.MaxSide, processor.DefaultResizeMaxSide)
+
+	// Частичный профиль: заданные поля переопределяют defaults, остальные — из defaults.
+	p, err = store.Get(ctx, 5, "partial")
+	if err != nil {
+		t.Fatalf("Get(partial): %v", err)
 	}
-	if !p.Settings.Normalize.Enabled || p.Settings.Sharpen.Amount != 0.25 {
-		t.Errorf("остальные настройки старого профиля потеряны: %+v", p.Settings)
+	if p.Settings.Crop.Enabled || p.Settings.Crop.Rule != processor.CropRuleGolden {
+		t.Errorf("явные поля crop не сохранены: %+v", p.Settings.Crop)
+	}
+	if p.Settings.Crop.Aspect != def.Crop.Aspect || p.Settings.Crop.MaxTrim != def.Crop.MaxTrim {
+		t.Errorf("незаданные поля crop = %+v, want defaults %+v", p.Settings.Crop, def.Crop)
+	}
+	if p.Settings.Denoise.Enabled || p.Settings.Denoise.Strength != def.Denoise.Strength || p.Settings.Denoise.Range != def.Denoise.Range {
+		t.Errorf("denoise = %+v, want enabled=false и остальное из defaults %+v", p.Settings.Denoise, def.Denoise)
+	}
+	if p.Settings.Normalize != def.Normalize || p.Settings.Color != def.Color || p.Settings.Resize != def.Resize || p.Settings.Quality != def.Quality {
+		t.Errorf("незаданные секции не заполнены defaults: %+v", p.Settings)
+	}
+
+	// Профиль без блока settings целиком получает все настройки по умолчанию.
+	p, err = store.Get(ctx, 5, "empty")
+	if err != nil {
+		t.Fatalf("Get(empty): %v", err)
+	}
+	if p.Settings != def {
+		t.Errorf("профиль без settings = %+v, want defaults %+v", p.Settings, def)
 	}
 }
 

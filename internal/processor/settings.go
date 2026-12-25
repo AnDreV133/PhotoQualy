@@ -117,50 +117,6 @@ type QualitySettings struct {
 	MinSSIM float64 `json:"min_ssim"` // 0..1
 }
 
-// DefaultSettings — аккуратная базовая цепочка: умное кадрирование по третям →
-// уменьшение до 4096 px по длинной стороне → нормализация → шумоподавление →
-// цвет → резкость. Значения подобраны так, чтобы не пережигать кадр и проходить
-// quality gate на типовых фотографиях.
-func DefaultSettings() Settings {
-	return Settings{
-		Crop: CropSettings{
-			Enabled: true,
-			Aspect:  CropAspectOriginal,
-			Rule:    CropRuleAuto,
-			MaxTrim: DefaultCropMaxTrim,
-		},
-		Normalize: NormalizeSettings{
-			Enabled:      true,
-			AutoLevels:   true,
-			WhiteBalance: true,
-			Strength:     0.25,
-		},
-		Denoise: DenoiseSettings{
-			Enabled:  true,
-			Strength: 0.20,
-			Range:    0.04,
-		},
-		Color: ColorSettings{
-			Enabled:    true,
-			Saturation: 1.03,
-			Contrast:   1.01,
-		},
-		Sharpen: SharpenSettings{
-			Enabled:   true,
-			Amount:    0.25,
-			Threshold: 0.008,
-		},
-		Resize: ResizeSettings{
-			Enabled: true,
-			MaxSide: DefaultResizeMaxSide,
-		},
-		Quality: QualitySettings{
-			MinPSNR: 30,
-			MinSSIM: 0.95,
-		},
-	}
-}
-
 // Validate проверяет, что все параметры находятся в допустимых диапазонах.
 func (s Settings) Validate() error {
 	if !ValidCropAspect(s.Crop.Aspect) {

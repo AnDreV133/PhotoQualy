@@ -1,0 +1,37 @@
+{
+  "crop": {
+    "enabled": true,
+    "aspect": "original",
+    "rule": "auto",
+    "max_trim": 0.25
+  },
+  "normalize": {
+    "enabled": true,
+    "auto_levels": true,
+    "white_balance": true,
+    "strength": 0.25
+  },
+  "denoise": {
+    "enabled": true,
+    "strength": 0.2,
+    "range": 0.04
+  },
+  "color": {
+    "enabled": true,
+    "saturation": 1.03,
+    "contrast": 1.01
+  },
+  "sharpen": {
+    "enabled": true,
+    "amount": 0.25,
+    "threshold": 0.008
+  },
+  "resize": {
+    "enabled": true,
+    "max_side": 4096
+  },
+  "quality": {
+    "min_psnr": 30,
+    "min_ssim": 0.95
+  }
+}

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/binary"
+	"encoding/json"
 	"errors"
 	"image"
 	"image/color"
@@ -315,6 +316,59 @@ func TestGeometrySettingsValidateAndClamp(t *testing.T) {
 	}
 	if got.Resize.MaxSide != MaxResizeSide {
 		t.Errorf("Clamp max_side = %d, want %d", got.Resize.MaxSide, MaxResizeSide)
+	}
+}
+
+func TestSettingsJSONFallbackToDefaults(t *testing.T) {
+	def := DefaultSettings()
+
+	var partial Settings
+	data := []byte(`{"crop":{"enabled":false,"aspect":"16:9"},"denoise":{"enabled":false,"strength":0.7}}`)
+	if err := json.Unmarshal(data, &partial); err != nil {
+		t.Fatalf("Unmarshal: %v", err)
+	}
+	if partial.Crop.Enabled || partial.Crop.Aspect != CropAspect16x9 {
+		t.Errorf("явные поля crop потеряны: %+v", partial.Crop)
+	}
+	if partial.Crop.Rule != def.Crop.Rule || partial.Crop.MaxTrim != def.Crop.MaxTrim {
+		t.Errorf("незаданные поля crop = %+v, want defaults %+v", partial.Crop, def.Crop)
+	}
+	if partial.Denoise.Enabled || partial.Denoise.Strength != 0.7 || partial.Denoise.Range != def.Denoise.Range {
+		t.Errorf("denoise = %+v, want enabled=false, strength=0.7, range из defaults", partial.Denoise)
+	}
+	if partial.Normalize != def.Normalize || partial.Color != def.Color || partial.Sharpen != def.Sharpen ||
+		partial.Resize != def.Resize || partial.Quality != def.Quality {
+		t.Errorf("незаданные секции не заполнены defaults: %+v", partial)
+	}
+
+	var empty Settings
+	if err := json.Unmarshal([]byte(`{}`), &empty); err != nil {
+		t.Fatalf("Unmarshal {}: %v", err)
+	}
+	if empty != def {
+		t.Errorf("{} → %+v, want defaults %+v", empty, def)
+	}
+	if err := json.Unmarshal([]byte(`null`), &empty); err != nil {
+		t.Fatalf("Unmarshal null: %v", err)
+	}
+	if empty != def {
+		t.Errorf("null → %+v, want defaults %+v", empty, def)
+	}
+
+	// Полный документ сохраняет все значения как есть, включая явные false/0.
+	full := def
+	full.Crop = CropSettings{Enabled: false, Aspect: CropAspect1x1, Rule: CropRuleCenter, MaxTrim: 0}
+	full.Resize = ResizeSettings{Enabled: false, MaxSide: 0}
+	raw, err := json.Marshal(full)
+	if err != nil {
+		t.Fatalf("Marshal: %v", err)
+	}
+	var decoded Settings
+	if err := json.Unmarshal(raw, &decoded); err != nil {
+		t.Fatalf("Unmarshal full: %v", err)
+	}
+	if decoded != full {
+		t.Errorf("полный документ изменился при декодировании:\n got %+v\nwant %+v", decoded, full)
 	}
 }
 

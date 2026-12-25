@@ -73,8 +73,10 @@ func (s *FileStore) load() error {
 		if u.Profiles == nil {
 			u.Profiles = make(map[string]Profile)
 		}
-		// Профили старого формата не содержат полей crop/resize: Clamp
-		// заполняет форматы по умолчанию, но оставляет геометрию выключенной.
+		// Отсутствующие в документе профиля настройки уже заполнены
+		// значениями по умолчанию при декодировании (Profile.UnmarshalJSON
+		// и Settings.UnmarshalJSON); Clamp приводит размеры в допустимые
+		// диапазоны для документов, записанных старыми версиями.
 		for id, p := range u.Profiles {
 			p.Settings = p.Settings.Clamp()
 			u.Profiles[id] = p
