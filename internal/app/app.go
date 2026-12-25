@@ -36,10 +36,15 @@ func Run(ctx context.Context, cfg config.Config, log *slog.Logger) error {
 		log = slog.Default()
 	}
 
-	store, err := profile.NewFileStore(cfg.ProfilesFile)
+	store, closeStore, err := openProfileStore(ctx, cfg)
 	if err != nil {
 		return fmt.Errorf("хранилище профилей: %w", err)
 	}
+	defer func() {
+		if err := closeStore(); err != nil {
+			log.Warn("закрытие хранилища профилей", "err", err)
+		}
+	}()
 	profiles := profile.NewService(store, processor.DefaultSettings())
 	proc := processor.New(cfg.MaxImagePixels)
 	batchSvc := batch.NewService(proc, profiles, cfg.Workers)
@@ -83,19 +88,55 @@ func Run(ctx context.Context, cfg config.Config, log *slog.Logger) error {
 	if err != nil {
 		return fmt.Errorf("проверка подключения к Telegram (getMe): %w", err)
 	}
-	log.Info("бот запущен",
+	logAttrs := []any{
 		"username", me.Username,
 		"bot_id", me.ID,
 		"workers", cfg.Workers,
 		"batch_debounce", cfg.BatchDebounce,
 		"max_files_per_batch", cfg.MaxFilesPerBatch,
-		"max_file_mb", cfg.MaxFileSizeBytes>>20,
+		"max_file_mb", cfg.MaxFileSizeBytes >> 20,
 		"max_image_pixels", cfg.MaxImagePixels,
-		"profiles_file", cfg.ProfilesFile,
-	)
+	}
+	if cfg.MongoURI != "" {
+		logAttrs = append(logAttrs, "storage", "mongodb", "mongo_db", cfg.MongoDB)
+	} else {
+		logAttrs = append(logAttrs, "storage", "file", "profiles_file", cfg.ProfilesFile)
+	}
+	log.Info("бот запущен", logAttrs...)
 
 	tgBot.Start(ctx)
 	handler.Wait()
 	log.Info("бот остановлен")
 	return nil
+}
+
+// openProfileStore выбирает хранилище профилей: MongoDB, если задан
+// PQ_MONGO_URI, иначе локальный JSON-файл. Возвращает функцию закрытия
+// хранилища (для файла она ничего не делает).
+func openProfileStore(ctx context.Context, cfg config.Config) (profile.Store, func() error, error) {
+	if cfg.MongoURI != "" {
+		timeout := cfg.MongoTimeout
+		if timeout <= 0 {
+			timeout = 10 * time.Second
+		}
+		connectCtx, cancel := context.WithTimeout(ctx, timeout)
+		defer cancel()
+
+		store, err := profile.NewMongoStore(connectCtx, cfg.MongoURI, cfg.MongoDB)
+		if err != nil {
+			return nil, nil, err
+		}
+		closeStore := func() error {
+			closeCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			defer cancel()
+			return store.Close(closeCtx)
+		}
+		return store, closeStore, nil
+	}
+
+	store, err := profile.NewFileStore(cfg.ProfilesFile)
+	if err != nil {
+		return nil, nil, err
+	}
+	return store, func() error { return nil }, nil
 }

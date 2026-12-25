@@ -22,6 +22,9 @@ type Config struct {
 	MaxFileSizeBytes  int64
 	MaxImagePixels    int
 	ProfilesFile      string
+	MongoURI          string
+	MongoDB           string
+	MongoTimeout      time.Duration
 	TelegramServerURL string
 	HTTPTimeout       time.Duration
 }
@@ -63,6 +66,16 @@ func Load() (Config, error) {
 		return Config{}, err
 	}
 	cfg.ProfilesFile = env("PQ_PROFILES_FILE", "data/profiles.json")
+	cfg.MongoURI = strings.TrimSpace(os.Getenv("PQ_MONGO_URI"))
+	if cfg.MongoURI != "" &&
+		!strings.HasPrefix(cfg.MongoURI, "mongodb://") &&
+		!strings.HasPrefix(cfg.MongoURI, "mongodb+srv://") {
+		return Config{}, fmt.Errorf("PQ_MONGO_URI: ожидается строка подключения mongodb:// или mongodb+srv://")
+	}
+	cfg.MongoDB = env("PQ_MONGO_DB", "photoqualy")
+	if cfg.MongoTimeout, err = envDuration("PQ_MONGO_TIMEOUT", 10*time.Second, time.Second, 2*time.Minute); err != nil {
+		return Config{}, err
+	}
 	cfg.TelegramServerURL = strings.TrimRight(strings.TrimSpace(os.Getenv("PQ_TELEGRAM_API_URL")), "/")
 	if cfg.HTTPTimeout, err = envDuration("PQ_HTTP_TIMEOUT", 5*time.Minute, 5*time.Second, time.Hour); err != nil {
 		return Config{}, err

@@ -33,6 +33,9 @@ func TestLoadDefaults(t *testing.T) {
 	if cfg.ProfilesFile != "data/profiles.json" {
 		t.Errorf("ProfilesFile = %q", cfg.ProfilesFile)
 	}
+	if cfg.MongoURI != "" || cfg.MongoDB != "photoqualy" || cfg.MongoTimeout != 10*time.Second {
+		t.Errorf("неожиданные настройки MongoDB: uri=%q db=%q timeout=%s", cfg.MongoURI, cfg.MongoDB, cfg.MongoTimeout)
+	}
 	if cfg.HTTPTimeout != 5*time.Minute {
 		t.Errorf("HTTPTimeout = %s", cfg.HTTPTimeout)
 	}
@@ -54,6 +57,9 @@ func TestLoadOverrides(t *testing.T) {
 	t.Setenv("PQ_MAX_FILE_SIZE_MB", "10")
 	t.Setenv("PQ_MAX_IMAGE_PIXELS", "5000000")
 	t.Setenv("PQ_PROFILES_FILE", "tmp/profiles.json")
+	t.Setenv("PQ_MONGO_URI", "mongodb://user:pass@localhost:27017/?authSource=admin")
+	t.Setenv("PQ_MONGO_DB", "photoqualy_test")
+	t.Setenv("PQ_MONGO_TIMEOUT", "25s")
 	t.Setenv("PQ_TELEGRAM_API_URL", "http://127.0.0.1:8081/")
 	t.Setenv("PQ_HTTP_TIMEOUT", "30s")
 
@@ -69,6 +75,10 @@ func TestLoadOverrides(t *testing.T) {
 	}
 	if cfg.MaxImagePixels != 5_000_000 || cfg.ProfilesFile != "tmp/profiles.json" {
 		t.Errorf("неожиданные значения: %+v", cfg)
+	}
+	if cfg.MongoURI != "mongodb://user:pass@localhost:27017/?authSource=admin" ||
+		cfg.MongoDB != "photoqualy_test" || cfg.MongoTimeout != 25*time.Second {
+		t.Errorf("неожиданные настройки MongoDB: uri=%q db=%q timeout=%s", cfg.MongoURI, cfg.MongoDB, cfg.MongoTimeout)
 	}
 	if cfg.TelegramServerURL != "http://127.0.0.1:8081" || cfg.HTTPTimeout != 30*time.Second {
 		t.Errorf("неожиданные значения: %+v", cfg)
@@ -164,6 +174,8 @@ func TestLoadValidation(t *testing.T) {
 		"PQ_BATCH_DEBOUNCE":   "1ms",
 		"PQ_MAX_FILE_SIZE_MB": "abc",
 		"PQ_MAX_IMAGE_PIXELS": "1",
+		"PQ_MONGO_URI":        "http://localhost:27017",
+		"PQ_MONGO_TIMEOUT":    "100ms",
 		"PQ_HTTP_TIMEOUT":     "999h",
 	}
 	for key, value := range cases {
