@@ -5,11 +5,81 @@ import "fmt"
 // Settings — параметры цепочки обработки изображения. Это сериализуемая
 // часть профиля пользователя: профили хранят разные наборы Settings.
 type Settings struct {
+	Crop      CropSettings      `json:"crop"`
 	Normalize NormalizeSettings `json:"normalize"`
 	Denoise   DenoiseSettings   `json:"denoise"`
 	Color     ColorSettings     `json:"color"`
 	Sharpen   SharpenSettings   `json:"sharpen"`
+	Resize    ResizeSettings    `json:"resize"`
 	Quality   QualitySettings   `json:"quality"`
+}
+
+// Допустимые форматы кадра при кадрировании.
+const (
+	CropAspectOriginal = "original" // как у исходника
+	CropAspect1x1      = "1:1"
+	CropAspect4x5      = "4:5"
+	CropAspect5x4      = "5:4"
+	CropAspect3x2      = "3:2"
+	CropAspect2x3      = "2:3"
+	CropAspect16x9     = "16:9"
+	CropAspect9x16     = "9:16"
+)
+
+// Допустимые правила композиции при кадрировании.
+const (
+	CropRuleAuto   = "auto"   // умное: трети для одиночного объекта, иначе центр
+	CropRuleThirds = "thirds" // правило третей
+	CropRuleGolden = "golden" // золотое сечение
+	CropRuleCenter = "center" // ключевой объект по центру
+)
+
+const (
+	// DefaultResizeMaxSide — лимит длинной стороны по умолчанию, px.
+	DefaultResizeMaxSide = 4096
+	// MinResizeSide и MaxResizeSide — допустимые границы лимита, px.
+	MinResizeSide = 64
+	MaxResizeSide = 100_000
+	// DefaultCropMaxTrim — максимальная доля обрезки по линейному размеру.
+	DefaultCropMaxTrim = 0.25
+	// MaxCropTrim — предел настройки crop.max_trim.
+	MaxCropTrim = 0.5
+)
+
+// CropSettings — автоматическое кадрирование по правилам композиции:
+// ключевой объект (по карте значимости) ставится на пересечение линий сетки.
+type CropSettings struct {
+	Enabled bool    `json:"enabled"`
+	Aspect  string  `json:"aspect"`   // original | 1:1 | 4:5 | 5:4 | 3:2 | 2:3 | 16:9 | 9:16
+	Rule    string  `json:"rule"`     // auto | thirds | golden | center
+	MaxTrim float64 `json:"max_trim"` // 0..0.5 — максимальная доля обрезки по линейному размеру
+}
+
+// ResizeSettings — уменьшение изображения до лимита длинной стороны.
+// Ориентация определяется автоматически: у вертикальных фото ограничивается
+// высота, у горизонтальных — ширина. Маленькие изображения не увеличиваются.
+type ResizeSettings struct {
+	Enabled bool `json:"enabled"`
+	MaxSide int  `json:"max_side"` // максимальная длина большей стороны, px
+}
+
+// ValidCropAspect сообщает, поддерживается ли формат кадра.
+func ValidCropAspect(aspect string) bool {
+	switch aspect {
+	case CropAspectOriginal, CropAspect1x1, CropAspect4x5, CropAspect5x4,
+		CropAspect3x2, CropAspect2x3, CropAspect16x9, CropAspect9x16:
+		return true
+	}
+	return false
+}
+
+// ValidCropRule сообщает, поддерживается ли правило композиции.
+func ValidCropRule(rule string) bool {
+	switch rule {
+	case CropRuleAuto, CropRuleThirds, CropRuleGolden, CropRuleCenter:
+		return true
+	}
+	return false
 }
 
 // NormalizeSettings — приведение яркости и баланса белого.
@@ -47,11 +117,18 @@ type QualitySettings struct {
 	MinSSIM float64 `json:"min_ssim"` // 0..1
 }
 
-// DefaultSettings — аккуратная базовая цепочка: нормализация → шумоподавление →
+// DefaultSettings — аккуратная базовая цепочка: умное кадрирование по третям →
+// уменьшение до 4096 px по длинной стороне → нормализация → шумоподавление →
 // цвет → резкость. Значения подобраны так, чтобы не пережигать кадр и проходить
 // quality gate на типовых фотографиях.
 func DefaultSettings() Settings {
 	return Settings{
+		Crop: CropSettings{
+			Enabled: true,
+			Aspect:  CropAspectOriginal,
+			Rule:    CropRuleAuto,
+			MaxTrim: DefaultCropMaxTrim,
+		},
 		Normalize: NormalizeSettings{
 			Enabled:      true,
 			AutoLevels:   true,
@@ -73,6 +150,10 @@ func DefaultSettings() Settings {
 			Amount:    0.25,
 			Threshold: 0.008,
 		},
+		Resize: ResizeSettings{
+			Enabled: true,
+			MaxSide: DefaultResizeMaxSide,
+		},
 		Quality: QualitySettings{
 			MinPSNR: 30,
 			MinSSIM: 0.95,
@@ -82,12 +163,25 @@ func DefaultSettings() Settings {
 
 // Validate проверяет, что все параметры находятся в допустимых диапазонах.
 func (s Settings) Validate() error {
+	if !ValidCropAspect(s.Crop.Aspect) {
+		return fmt.Errorf("параметр crop.aspect=%q не поддерживается", s.Crop.Aspect)
+	}
+	if !ValidCropRule(s.Crop.Rule) {
+		return fmt.Errorf("параметр crop.rule=%q не поддерживается", s.Crop.Rule)
+	}
+	if s.Resize.MaxSide != 0 && (s.Resize.MaxSide < MinResizeSide || s.Resize.MaxSide > MaxResizeSide) {
+		return fmt.Errorf("параметр resize.max_side=%d вне диапазона [%d, %d]", s.Resize.MaxSide, MinResizeSide, MaxResizeSide)
+	}
+	if s.Resize.Enabled && s.Resize.MaxSide == 0 {
+		return fmt.Errorf("параметр resize.max_side обязателен, когда resize.enabled=true")
+	}
 	type bound struct {
 		name     string
 		value    float64
 		min, max float64
 	}
 	bounds := []bound{
+		{"crop.max_trim", s.Crop.MaxTrim, 0, MaxCropTrim},
 		{"normalize.strength", s.Normalize.Strength, 0, 1},
 		{"denoise.strength", s.Denoise.Strength, 0, 1},
 		{"denoise.range", s.Denoise.Range, 0.01, 0.3},
@@ -107,7 +201,20 @@ func (s Settings) Validate() error {
 }
 
 // Clamp возвращает копию настроек с приведёнными к диапазонам значениями.
+// Пустые значения новых полей (например, из профилей старого формата)
+// заполняются значениями по умолчанию.
 func (s Settings) Clamp() Settings {
+	if s.Crop.Aspect == "" {
+		s.Crop.Aspect = CropAspectOriginal
+	}
+	if s.Crop.Rule == "" {
+		s.Crop.Rule = CropRuleAuto
+	}
+	s.Crop.MaxTrim = clampF(s.Crop.MaxTrim, 0, MaxCropTrim)
+	if s.Resize.MaxSide == 0 {
+		s.Resize.MaxSide = DefaultResizeMaxSide
+	}
+	s.Resize.MaxSide = clampInt(s.Resize.MaxSide, MinResizeSide, MaxResizeSide)
 	s.Normalize.Strength = clampF(s.Normalize.Strength, 0, 1)
 	s.Denoise.Strength = clampF(s.Denoise.Strength, 0, 1)
 	s.Denoise.Range = clampF(s.Denoise.Range, 0.01, 0.3)

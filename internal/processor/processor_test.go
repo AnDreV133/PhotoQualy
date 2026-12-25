@@ -258,6 +258,66 @@ func TestSettingsValidateAndClamp(t *testing.T) {
 	}
 }
 
+func TestGeometrySettingsValidateAndClamp(t *testing.T) {
+	def := DefaultSettings()
+	if !def.Crop.Enabled || def.Crop.Aspect != CropAspectOriginal || def.Crop.Rule != CropRuleAuto || def.Crop.MaxTrim != DefaultCropMaxTrim {
+		t.Errorf("кроп по умолчанию = %+v", def.Crop)
+	}
+	if !def.Resize.Enabled || def.Resize.MaxSide != DefaultResizeMaxSide {
+		t.Errorf("ресайз по умолчанию = %+v", def.Resize)
+	}
+	if err := def.Validate(); err != nil {
+		t.Fatalf("DefaultSettings().Validate() = %v", err)
+	}
+
+	invalid := map[string]func(*Settings){
+		"неизвестный формат":     func(s *Settings) { s.Crop.Aspect = "7:3" },
+		"пустой формат":          func(s *Settings) { s.Crop.Aspect = "" },
+		"неизвестное правило":    func(s *Settings) { s.Crop.Rule = "diagonal" },
+		"max_trim меньше 0":      func(s *Settings) { s.Crop.MaxTrim = -0.01 },
+		"max_trim больше 0.5":    func(s *Settings) { s.Crop.MaxTrim = 0.51 },
+		"max_side слишком мал":   func(s *Settings) { s.Resize.MaxSide = MinResizeSide - 1 },
+		"max_side слишком велик": func(s *Settings) { s.Resize.MaxSide = MaxResizeSide + 1 },
+		"max_side обязателен":    func(s *Settings) { s.Resize.MaxSide = 0 },
+	}
+	for name, mutate := range invalid {
+		t.Run(name, func(t *testing.T) {
+			s := DefaultSettings()
+			mutate(&s)
+			if err := s.Validate(); err == nil {
+				t.Errorf("ожидалась ошибка валидации для %+v", s.Crop)
+			}
+		})
+	}
+
+	// Выключенный ресайз без max_side допустим.
+	s := DefaultSettings()
+	s.Resize = ResizeSettings{Enabled: false}
+	if err := s.Validate(); err != nil {
+		t.Errorf("выключенный ресайз без max_side: %v", err)
+	}
+
+	// Clamp заполняет пустые значения старых профилей и ограничивает диапазоны.
+	empty := Settings{}
+	got := empty.Clamp()
+	if got.Crop.Aspect != CropAspectOriginal || got.Crop.Rule != CropRuleAuto || got.Resize.MaxSide != DefaultResizeMaxSide {
+		t.Errorf("Clamp пустой геометрии = %+v / %+v", got.Crop, got.Resize)
+	}
+	if got.Crop.Enabled || got.Resize.Enabled {
+		t.Errorf("Clamp не должен включать геометрию: %+v / %+v", got.Crop, got.Resize)
+	}
+	over := DefaultSettings()
+	over.Crop.MaxTrim = 0.9
+	over.Resize.MaxSide = MaxResizeSide + 10
+	got = over.Clamp()
+	if got.Crop.MaxTrim != MaxCropTrim {
+		t.Errorf("Clamp max_trim = %v, want %v", got.Crop.MaxTrim, MaxCropTrim)
+	}
+	if got.Resize.MaxSide != MaxResizeSide {
+		t.Errorf("Clamp max_side = %d, want %d", got.Resize.MaxSide, MaxResizeSide)
+	}
+}
+
 func TestJPEGOrientationParsing(t *testing.T) {
 	base := encodeJPEG(t, gradientImage(20, 12), 85)
 

@@ -15,8 +15,9 @@ type floatImage struct {
 	alpha []uint8   // nil, если все пиксели непрозрачны
 }
 
-// applyPipeline выполняет шаги цепочки над копией изображения. Исходник не
-// изменяется: он нужен для расчёта метрик качества.
+// applyPipeline выполняет цветовые шаги цепочки над копией изображения.
+// Геометрия (кадрирование и ресайз) применяется раньше, в applyGeometry.
+// Вход не изменяется: он нужен как референс для расчёта метрик качества.
 func applyPipeline(ctx context.Context, src *image.NRGBA, s Settings) *image.NRGBA {
 	f := toFloat(src)
 

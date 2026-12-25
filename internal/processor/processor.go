@@ -1,5 +1,6 @@
 // Package processor реализует детерминированную цепочку обработки изображений
-// без ИИ: декодирование, нормализация, шумоподавление, цвет, резкость,
+// без ИИ: декодирование, кадрирование по правилам композиции, уменьшение до
+// лимита длинной стороны, нормализация, шумоподавление, цвет, резкость,
 // расчёт метрик качества и кодирование в PNG.
 package processor
 
@@ -43,8 +44,10 @@ func New(maxPixels int) *Processor {
 	return &Processor{maxPixels: maxPixels}
 }
 
-// Process декодирует изображение, применяет цепочку из settings и считает
-// метрики результата относительно исходника (после EXIF-ориентации).
+// Process декодирует изображение, применяет геометрию (кадрирование и ресайз)
+// и цепочку обработки из settings, после чего считает метрики результата
+// относительно геометрического референса — исходника после EXIF-ориентации,
+// кадрирования и уменьшения.
 func (p *Processor) Process(ctx context.Context, data []byte, settings Settings) (Result, error) {
 	if err := ctx.Err(); err != nil {
 		return Result{}, err
@@ -60,12 +63,17 @@ func (p *Processor) Process(ctx context.Context, data []byte, settings Settings)
 		return Result{}, err
 	}
 
-	dst := applyPipeline(ctx, src, settings)
+	geom := applyGeometry(ctx, src, settings)
 	if err := ctx.Err(); err != nil {
 		return Result{}, err
 	}
 
-	metrics := quality.Compare(src, dst)
+	dst := applyPipeline(ctx, geom, settings)
+	if err := ctx.Err(); err != nil {
+		return Result{}, err
+	}
+
+	metrics := quality.Compare(geom, dst)
 	return Result{
 		Image:    dst,
 		Width:    dst.Rect.Dx(),
