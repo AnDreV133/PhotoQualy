@@ -144,7 +144,38 @@ func TestSummaryText(t *testing.T) {
 func TestProfileText(t *testing.T) {
 	p := profileForTest()
 	text := profileText(p, 2)
-	for _, want := range []string{"«Стандартный» (активный)", "4 из 4", "Порог качества: PSNR ≥ 30.0 dB, SSIM ≥ 0.950", "Профилей у пользователя: 2"} {
+	for _, want := range []string{
+		"«Стандартный» (активный)",
+		"4 из 4",
+		"• Кадрирование: умное по третям, пропорции исходника, обрезка до 25%",
+		"• Размер: длинная сторона до 4096 px, без увеличения",
+		"Порог качества: PSNR ≥ 30.0 dB, SSIM ≥ 0.950",
+		"Профилей у пользователя: 2",
+	} {
+		if !strings.Contains(text, want) {
+			t.Errorf("текст профиля не содержит %q:\n%s", want, text)
+		}
+	}
+}
+
+func TestProfileTextGeometryVariants(t *testing.T) {
+	p := profileForTest()
+	p.Settings.Crop = processor.CropSettings{Enabled: true, Aspect: processor.CropAspect4x5, Rule: processor.CropRuleGolden, MaxTrim: 0.1}
+	p.Settings.Resize = processor.ResizeSettings{Enabled: true, MaxSide: 2048}
+	text := profileText(p, 1)
+	for _, want := range []string{
+		"• Кадрирование: золотое сечение, формат 4:5, обрезка до 10%",
+		"• Размер: длинная сторона до 2048 px, без увеличения",
+	} {
+		if !strings.Contains(text, want) {
+			t.Errorf("текст профиля не содержит %q:\n%s", want, text)
+		}
+	}
+
+	p.Settings.Crop = processor.CropSettings{Enabled: false, Aspect: processor.CropAspectOriginal, Rule: processor.CropRuleAuto}
+	p.Settings.Resize = processor.ResizeSettings{Enabled: false}
+	text = profileText(p, 1)
+	for _, want := range []string{"• Кадрирование: выключено", "• Размер: без ограничения"} {
 		if !strings.Contains(text, want) {
 			t.Errorf("текст профиля не содержит %q:\n%s", want, text)
 		}

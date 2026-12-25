@@ -24,20 +24,33 @@ func startText(maxFiles int, maxFileSize int64) string {
 }
 
 func helpText(maxFiles int, maxFileSize int64) string {
+	def := processor.DefaultSettings()
+	geometry := "без изменения геометрии"
+	if def.Resize.Enabled && def.Crop.Enabled {
+		geometry = fmt.Sprintf(
+			"умное кадрирование по третям (обрезка до %s по длинной стороне) и уменьшение до %d px по длинной стороне; маленькие фото не увеличиваются",
+			formatPercent(def.Crop.MaxTrim), def.Resize.MaxSide)
+	} else if def.Resize.Enabled {
+		geometry = fmt.Sprintf("уменьшение до %d px по длинной стороне; маленькие фото не увеличиваются", def.Resize.MaxSide)
+	} else if def.Crop.Enabled {
+		geometry = fmt.Sprintf("кадрирование по правилам композиции (обрезка до %s по длинной стороне)", formatPercent(def.Crop.MaxTrim))
+	}
 	return fmt.Sprintf(
 		"Как это работает\n\n"+
 			"1. Пришли фото или альбом — файлы одного альбома обрабатываются вместе, одиночные файлы сразу.\n"+
-			"2. Цепочка без ИИ: нормализация → шумоподавление → цвет → резкость. Один и тот же вход всегда даёт один и тот же результат.\n"+
-			"3. Результат приходит PNG-документом: в подписи — размер, PSNR, SSIM, ΔE и время обработки.\n"+
-			"4. В итоговом сообщении — средние метрики и проверка quality gate (PSNR ≥ %s dB, SSIM ≥ %s).\n\n"+
+			"2. Геометрия: %s.\n"+
+			"3. Цепочка без ИИ: нормализация → шумоподавление → цвет → резкость. Один и тот же вход всегда даёт один и тот же результат.\n"+
+			"4. Результат приходит PNG-документом: в подписи — размер, PSNR, SSIM, ΔE и время обработки.\n"+
+			"5. В итоговом сообщении — средние метрики и проверка quality gate (PSNR ≥ %s dB, SSIM ≥ %s).\n\n"+
 			"Форматы: %s\n"+
 			"Ограничения: до %d %s в пакете, до %s каждый.\n\n"+
 			"Команды:\n"+
 			"/start — начать\n"+
 			"/help — эта справка\n"+
 			"/profile — активный профиль обработки",
-		formatPSNR(processor.DefaultSettings().Quality.MinPSNR),
-		formatSSIM(processor.DefaultSettings().Quality.MinSSIM),
+		geometry,
+		formatPSNR(def.Quality.MinPSNR),
+		formatSSIM(def.Quality.MinSSIM),
 		processor.SupportedFormats, maxFiles, pluralFilesGenitive(maxFiles), formatLimit(maxFileSize))
 }
 
@@ -76,6 +89,8 @@ func profileText(p profile.Profile, totalProfiles int) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "Профиль: «%s» (активный)\n", p.Name)
 	fmt.Fprintf(&b, "Шагов цепочки включено: %d из 4\n", steps)
+	fmt.Fprintf(&b, "• %s\n", cropProfileLine(s.Crop))
+	fmt.Fprintf(&b, "• %s\n", resizeProfileLine(s.Resize))
 	if s.Normalize.Enabled {
 		fmt.Fprintf(&b, "• Нормализация: сила %s", formatFloat(s.Normalize.Strength))
 		if s.Normalize.AutoLevels {
@@ -99,6 +114,40 @@ func profileText(p profile.Profile, totalProfiles int) string {
 	fmt.Fprintf(&b, "Профилей у пользователя: %d\n", totalProfiles)
 	b.WriteString("\nНастройка и переключение профилей появятся в следующих версиях.")
 	return b.String()
+}
+
+// cropProfileLine описывает настройку кадрирования для /profile.
+func cropProfileLine(c processor.CropSettings) string {
+	if !c.Enabled {
+		return "Кадрирование: выключено"
+	}
+	rule := "умное по третям"
+	switch c.Rule {
+	case processor.CropRuleThirds:
+		rule = "правило третей"
+	case processor.CropRuleGolden:
+		rule = "золотое сечение"
+	case processor.CropRuleCenter:
+		rule = "по центру"
+	}
+	aspect := "пропорции исходника"
+	if c.Aspect != processor.CropAspectOriginal && c.Aspect != "" {
+		aspect = "формат " + c.Aspect
+	}
+	return fmt.Sprintf("Кадрирование: %s, %s, обрезка до %s", rule, aspect, formatPercent(c.MaxTrim))
+}
+
+// resizeProfileLine описывает настройку длинной стороны для /profile.
+func resizeProfileLine(r processor.ResizeSettings) string {
+	if !r.Enabled {
+		return "Размер: без ограничения"
+	}
+	return fmt.Sprintf("Размер: длинная сторона до %d px, без увеличения", r.MaxSide)
+}
+
+// formatPercent печатает долю 0..1 в процентах: 0.25 → "25%".
+func formatPercent(v float64) string {
+	return formatFloat(v*100) + "%"
 }
 
 // formatFloat печатает параметр без лишних нулей: 0.25, 1.03, 2.

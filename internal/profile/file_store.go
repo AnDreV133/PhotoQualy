@@ -73,6 +73,12 @@ func (s *FileStore) load() error {
 		if u.Profiles == nil {
 			u.Profiles = make(map[string]Profile)
 		}
+		// Профили старого формата не содержат полей crop/resize: Clamp
+		// заполняет форматы по умолчанию, но оставляет геометрию выключенной.
+		for id, p := range u.Profiles {
+			p.Settings = p.Settings.Clamp()
+			u.Profiles[id] = p
+		}
 		s.users[userID] = u
 	}
 	return nil

@@ -195,6 +195,9 @@ func TestFileStorePersistence(t *testing.T) {
 	if active.ID != created.ID || active.Name != "Каталог" || active.Settings.Sharpen.Amount != 0.5 {
 		t.Errorf("профиль после перезапуска: %+v", active)
 	}
+	if !active.Settings.Crop.Enabled || !active.Settings.Resize.Enabled || active.Settings.Resize.MaxSide != processor.DefaultResizeMaxSide {
+		t.Errorf("геометрия профиля после перезапуска: %+v / %+v", active.Settings.Crop, active.Settings.Resize)
+	}
 	list, err := svc2.List(ctx, user)
 	if err != nil || len(list) != 2 || list[0].ID != DefaultID {
 		t.Errorf("List после перезапуска: %+v, %v", list, err)
@@ -204,6 +207,52 @@ func TestFileStorePersistence(t *testing.T) {
 	entries, _ := os.ReadDir(filepath.Dir(path))
 	if len(entries) != 1 || entries[0].Name() != "profiles.json" {
 		t.Errorf("в каталоге лишние файлы: %v", entries)
+	}
+}
+
+func TestFileStoreLegacyProfileKeepsGeometryDisabled(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "profiles.json")
+	legacy := `{
+  "version": 1,
+  "users": {
+    "5": {
+      "active_id": "default",
+      "profiles": {
+        "default": {
+          "id": "default",
+          "user_id": 5,
+          "name": "Стандартный",
+          "settings": {
+            "normalize": {"enabled": true, "auto_levels": true, "white_balance": true, "strength": 0.25},
+            "denoise": {"enabled": true, "strength": 0.2, "range": 0.04},
+            "color": {"enabled": true, "saturation": 1.03, "contrast": 1.01},
+            "sharpen": {"enabled": true, "amount": 0.25, "threshold": 0.008},
+            "quality": {"min_psnr": 30, "min_ssim": 0.95}
+          }
+        }
+      }
+    }
+  }
+}`
+	if err := os.WriteFile(path, []byte(legacy), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	store := mustFileStore(t, path)
+	p, err := store.Get(context.Background(), 5, DefaultID)
+	if err != nil {
+		t.Fatalf("Get: %v", err)
+	}
+	if p.Settings.Crop.Enabled || p.Settings.Resize.Enabled {
+		t.Errorf("в старом профиле геометрия должна остаться выключенной: %+v / %+v", p.Settings.Crop, p.Settings.Resize)
+	}
+	if p.Settings.Crop.Aspect != processor.CropAspectOriginal || p.Settings.Crop.Rule != processor.CropRuleAuto {
+		t.Errorf("форматы по умолчанию не заполнены: %+v", p.Settings.Crop)
+	}
+	if p.Settings.Resize.MaxSide != processor.DefaultResizeMaxSide {
+		t.Errorf("max_side по умолчанию = %d, want %d", p.Settings.Resize.MaxSide, processor.DefaultResizeMaxSide)
+	}
+	if !p.Settings.Normalize.Enabled || p.Settings.Sharpen.Amount != 0.25 {
+		t.Errorf("остальные настройки старого профиля потеряны: %+v", p.Settings)
 	}
 }
 
